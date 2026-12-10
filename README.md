@@ -34,13 +34,13 @@ Dieses Projekt ist eine Webanwendung zur Verwaltung von Mannschaftsfinanzen, Tea
 ## Technischer Stack
 
 - Java 21
-- Spring Boot 3.4.3
+- Spring Boot 4.2.0
 - Spring MVC und Thymeleaf
 - Spring Security
 - Spring Data JPA
-- Apache Derby als eingebettete Datenbank
-- iText für PDF-Erzeugung
-- Apache POI für Excel-Operationen
+- Apache Derby 10.17.1 als eingebettete Datenbank
+- iText 9.8.1 für PDF-Erzeugung
+- Apache POI 6.0.0 für Excel-Operationen
 - Thumbnailator für Bildverarbeitung
 
 ## Voraussetzungen
@@ -60,14 +60,25 @@ Oder im gebauten Zustand:
 
 ```bash
 ./mvnw clean package
-java -jar target/ttreasurysvkg-2.5.0.jar
+java -jar target/ttreasurysvkg-3.0.0.jar
 ```
+
+Unter Windows verwenden Sie den Befehls-Wrapper `mvnw.cmd`:
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+Nach dem Start ist die Anwendung unter [http://localhost:9014](http://localhost:9014)
+erreichbar. Anmeldung und Registrierung erfolgen über `/login` beziehungsweise
+`/register`.
 
 ## Konfiguration
 
 - Die Anwendung läuft standardmäßig auf Port 9014
 - Die Datenbank ist als eingebettete Derby-Datenbank konfiguriert
-- Die lokalen Daten liegen im Ordner database
+- Die lokalen Daten liegen standardmäßig im Ordner `database`
+- Hochgeladene Bilder werden im Ordner `uploaded-images` gespeichert
 - Die Standard-Sprachdateien befinden sich unter src/main/resources
 
 ## Projektstruktur
@@ -76,6 +87,14 @@ java -jar target/ttreasurysvkg-2.5.0.jar
 - src/main/resources/templates: Thymeleaf-Templates
 - src/main/resources/static: statische Dateien wie CSS, JavaScript und Bilder
 - src/test/java: Tests
+
+## Tests
+
+Die vorhandenen Tests können mit dem Maven Wrapper ausgeführt werden:
+
+```bash
+./mvnw test
+```
 
 ## Hinweise
 
