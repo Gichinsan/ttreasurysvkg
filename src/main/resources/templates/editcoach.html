@@ -52,6 +52,7 @@
             <th>Datum</th>
             <th>Beginn</th>
             <th>Ende</th>
+            <th>Trainingsart</th>
             <th>Aktionen</th>
         </tr>
         </thead>
@@ -60,7 +61,15 @@
             <td th:text="${#dates.format(time.trainDate,'dd.MM.yyyy')}"></td>
             <td th:text="${time.startTime}"></td>
             <td th:text="${time.endTime}"></td>
+            <td th:text="${time.trainType}"></td>
             <td>
+                <button type="button" class="ui primary button edit-coach-time"
+                        th:attr="data-action=@{/coach/{coachId}/editTime/{timeId}(coachId=${coach.id},timeId=${time.id})},
+                                 data-start-time=${time.startTime},
+                                 data-end-time=${time.endTime},
+                                 data-train-type=${time.trainType}">
+                    Bearbeiten
+                </button>
                 <form th:action="@{/coach/{coachId}/removeTime/{timeId}(coachId=${coach.id}, timeId=${time.id})}" method="post">
                     <button type="submit" class="ui red button">Entfernen</button>
                 </form>
@@ -68,6 +77,48 @@
         </tr>
         </tbody>
     </table>
+
+    <dialog id="editCoachTimeDialog">
+        <form id="editCoachTimeForm" method="post" class="ui form">
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+            <h3>Trainingszeit bearbeiten</h3>
+            <div class="field">
+                <label for="editStartTime">Startzeit</label>
+                <input type="time" id="editStartTime" name="startTime" required>
+            </div>
+            <div class="field">
+                <label for="editEndTime">Endzeit</label>
+                <input type="time" id="editEndTime" name="endTime" required>
+            </div>
+            <div class="field">
+                <label for="editTrainType">Trainingsart</label>
+                <select id="editTrainType" name="trainType" required>
+                    <option value="" disabled>Wähle eine Trainingsart</option>
+                    <option th:each="type : ${trainTypes}" th:value="${type}" th:text="${type}"></option>
+                </select>
+            </div>
+            <button type="submit" class="ui primary button">Speichern</button>
+            <button type="button" class="ui button" id="cancelEditCoachTime">Abbrechen</button>
+        </form>
+    </dialog>
 </main>
+<script>
+    const editCoachTimeDialog = document.getElementById('editCoachTimeDialog');
+    const editCoachTimeForm = document.getElementById('editCoachTimeForm');
+
+    document.querySelectorAll('.edit-coach-time').forEach(button => {
+        button.addEventListener('click', () => {
+            editCoachTimeForm.action = button.dataset.action;
+            document.getElementById('editStartTime').value = button.dataset.startTime;
+            document.getElementById('editEndTime').value = button.dataset.endTime;
+            document.getElementById('editTrainType').value = button.dataset.trainType;
+            editCoachTimeDialog.showModal();
+        });
+    });
+
+    document.getElementById('cancelEditCoachTime').addEventListener('click', () => {
+        editCoachTimeDialog.close();
+    });
+</script>
 </body>
 </html>

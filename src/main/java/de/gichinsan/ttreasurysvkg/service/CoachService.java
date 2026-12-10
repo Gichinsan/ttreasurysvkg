@@ -86,6 +86,30 @@ public class CoachService implements ICoachService {
     }
 
     @Override
+    public void updateCoachTime(Long coachId, Long timeId, CoachTime updatedCoachTime) {
+        if (updatedCoachTime.getStartTime() == null
+                || updatedCoachTime.getEndTime() == null
+                || updatedCoachTime.getTrainType() == null) {
+            throw new IllegalArgumentException("Startzeit, Endzeit und Trainingsart müssen angegeben werden");
+        }
+
+        Coach coach = iCoachRepository.findByIdWithCoachTimes(coachId);
+        if (coach == null) {
+            throw new IllegalArgumentException("Coach not found");
+        }
+
+        CoachTime coachTime = coach.getCoachTimes().stream()
+                .filter(time -> time.getId().equals(timeId))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("CoachTime not found"));
+
+        coachTime.setStartTime(updatedCoachTime.getStartTime());
+        coachTime.setEndTime(updatedCoachTime.getEndTime());
+        coachTime.setTrainType(updatedCoachTime.getTrainType());
+        coachTimeRepository.save(coachTime);
+    }
+
+    @Override
     public void removeCoachTime(Long coachId, Long timeId) {
         Coach coach = iCoachRepository.findByIdWithCoachTimes(coachId);
         if (coach != null) {

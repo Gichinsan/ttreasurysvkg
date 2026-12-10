@@ -121,6 +121,14 @@ public class CoachController extends BaseController {
         return "redirect:/coach/edit/" + id; // Zurück zum Bearbeitungsformular
     }
 
+    @PostMapping("/coach/{coachId}/editTime/{timeId}")
+    public String updateCoachTime(@PathVariable Long coachId,
+                                  @PathVariable Long timeId,
+                                  @ModelAttribute CoachTime updatedCoachTime) {
+        coachService.updateCoachTime(coachId, timeId, updatedCoachTime);
+        return "redirect:/coach/edit/" + coachId;
+    }
+
     @PostMapping("/coach/remove")
     public String removeCoach(@RequestParam Long id) {
         coachService.deleteById(id);
