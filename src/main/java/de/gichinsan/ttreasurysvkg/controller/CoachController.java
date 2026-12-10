@@ -14,11 +14,13 @@ import de.gichinsan.ttreasurysvkg.model.Coach;
 import de.gichinsan.ttreasurysvkg.model.CoachTime;
 import de.gichinsan.ttreasurysvkg.model.TrainType;
 import de.gichinsan.ttreasurysvkg.service.CoachService;
+import de.gichinsan.ttreasurysvkg.service.CoachTimeExcelService;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.constraints.NotNull;
 import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.ooxml.POIXMLException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -28,6 +30,8 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -48,6 +52,9 @@ public class CoachController extends BaseController {
 
     @Autowired
     private CoachService coachService;
+
+    @Autowired
+    private CoachTimeExcelService coachTimeExcelService;
 
     @GetMapping("/coaches")
     String showCocahes(Model model,
@@ -139,6 +146,34 @@ public class CoachController extends BaseController {
     public String removeCoachTime(@PathVariable Long coachId, @PathVariable Long timeId) {
         coachService.removeCoachTime(coachId, timeId);
         return "redirect:/coach/edit/" + coachId;
+    }
+
+    @PostMapping("/coach/import/xls")
+    public String importCoachTimes(@RequestParam Long coachId,
+                                   @RequestParam("xlsxfile") MultipartFile file,
+                                   RedirectAttributes redirectAttributes) {
+        if (file.isEmpty()) {
+            redirectAttributes.addFlashAttribute("importError", "Bitte wählen Sie eine XLSX-Datei aus.");
+            return "redirect:/coaches";
+        }
+        if (file.getOriginalFilename() == null
+                || !file.getOriginalFilename().toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+            redirectAttributes.addFlashAttribute("importError", "Bitte wählen Sie eine XLSX-Datei aus.");
+            return "redirect:/coaches";
+        }
+
+        try (var inputStream = file.getInputStream()) {
+            List<CoachTime> coachTimes = coachTimeExcelService.importCoachTimes(inputStream);
+            int importedCount = coachService.importCoachTimes(coachId, coachTimes);
+            redirectAttributes.addFlashAttribute("importSuccess",
+                    importedCount + " Trainingszeit(en) wurden importiert. Bereits vorhandene Einträge wurden übersprungen.");
+        } catch (IOException | IllegalArgumentException ex) {
+            redirectAttributes.addFlashAttribute("importError", ex.getMessage());
+        } catch (POIXMLException ex) {
+            redirectAttributes.addFlashAttribute("importError",
+                    "Die Datei konnte nicht als gültige XLSX-Datei gelesen werden.");
+        }
+        return "redirect:/coaches";
     }
 
     @GetMapping("/coach/export/{id}")

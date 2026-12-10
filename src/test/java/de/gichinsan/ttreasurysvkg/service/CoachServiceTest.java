@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyList;
 
 @ExtendWith(MockitoExtension.class)
 class CoachServiceTest {
@@ -78,5 +79,37 @@ class CoachServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> coachService.updateCoachTime(2L, 99L, updatedCoachTime));
         verifyNoInteractions(coachTimeRepository);
+    }
+
+    @Test
+    void shouldSkipExistingCoachTimesWhenImporting() {
+        CoachTime existingTime = new CoachTime();
+        existingTime.setTrainDate(Date.from(java.time.LocalDate.of(2026, 12, 10)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()));
+        existingTime.setStartTime(LocalTime.of(9, 0));
+        existingTime.setEndTime(LocalTime.of(10, 0));
+        existingTime.setTrainType(TrainType.Training);
+
+        Coach coach = new Coach();
+        coach.setCoachTimes(new ArrayList<>(List.of(existingTime)));
+        when(coachRepository.findByIdWithCoachTimes(2L)).thenReturn(coach);
+
+        CoachTime duplicate = new CoachTime();
+        duplicate.setTrainDate(existingTime.getTrainDate());
+        duplicate.setStartTime(existingTime.getStartTime());
+        duplicate.setEndTime(existingTime.getEndTime());
+        duplicate.setTrainType(existingTime.getTrainType());
+        CoachTime newTime = new CoachTime();
+        newTime.setTrainDate(Date.from(java.time.LocalDate.of(2026, 12, 11)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()));
+        newTime.setStartTime(LocalTime.of(9, 0));
+        newTime.setEndTime(LocalTime.of(10, 0));
+        newTime.setTrainType(TrainType.Training);
+
+        int importedCount = coachService.importCoachTimes(2L, List.of(duplicate, newTime));
+
+        assertEquals(1, importedCount);
+        verify(coachTimeRepository).saveAll(anyList());
+        assertEquals(2, coach.getCoachTimes().size());
     }
 }

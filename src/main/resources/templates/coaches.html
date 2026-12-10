@@ -46,6 +46,39 @@
             </form>
         </div>
 
+        <div th:if="${importSuccess}" class="ui positive message" th:text="${importSuccess}"></div>
+        <div th:if="${importError}" class="ui negative message" th:text="${importError}"></div>
+
+        <div class="ui two column grid">
+            <div class="row">
+                <div class="column">
+                    <form class="ui form" th:action="@{/coach/import/xls}" method="post"
+                          enctype="multipart/form-data" style="margin-top: 1em;">
+                        <div class="two fields">
+                            <div class="field">
+                                <label for="coachId">Trainer für den Import</label>
+                                <select id="coachId" name="coachId" class="ui dropdown" required>
+                                    <option value="" disabled selected>Trainer auswählen</option>
+                                    <option th:each="coach : ${coaches}" th:value="${coach.id}"
+                                            th:text="${coach.firstName + ' ' + coach.lastName}"></option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label for="xlsxfile">XLSX-Datei importieren</label>
+                                <input id="xlsxfile" type="file" name="xlsxfile" accept=".xlsx"
+                                       required>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <button class="ui green button" type="submit">
+                                <i class="upload icon"></i>Importieren
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
         <table class="ui inverted green table">
             <thead>
                 <tr>

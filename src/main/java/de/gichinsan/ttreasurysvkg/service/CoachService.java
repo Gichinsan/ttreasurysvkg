@@ -2,6 +2,7 @@ package de.gichinsan.ttreasurysvkg.service;
 
 import de.gichinsan.ttreasurysvkg.model.Coach;
 import de.gichinsan.ttreasurysvkg.model.CoachTime;
+import de.gichinsan.ttreasurysvkg.model.TrainType;
 import de.gichinsan.ttreasurysvkg.repository.ICoachRepository;
 import de.gichinsan.ttreasurysvkg.repository.ICoachTimeRepository;
 import jakarta.persistence.EntityManager;
@@ -9,8 +10,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 @Transactional
@@ -107,6 +114,46 @@ public class CoachService implements ICoachService {
         coachTime.setEndTime(updatedCoachTime.getEndTime());
         coachTime.setTrainType(updatedCoachTime.getTrainType());
         coachTimeRepository.save(coachTime);
+    }
+
+    @Override
+    public int importCoachTimes(Long coachId, List<CoachTime> importedCoachTimes) {
+        Coach coach = iCoachRepository.findByIdWithCoachTimes(coachId);
+        if (coach == null) {
+            throw new IllegalArgumentException("Trainer nicht gefunden.");
+        }
+
+        Set<CoachTimeImportKey> existingTimes = new HashSet<>();
+        for (CoachTime coachTime : coach.getCoachTimes()) {
+            existingTimes.add(toImportKey(coachTime));
+        }
+
+        List<CoachTime> coachTimesToSave = new ArrayList<>();
+        for (CoachTime coachTime : importedCoachTimes) {
+            CoachTimeImportKey key = toImportKey(coachTime);
+            if (existingTimes.add(key)) {
+                coach.addCoachTime(coachTime);
+                coachTimesToSave.add(coachTime);
+            }
+        }
+
+        coachTimeRepository.saveAll(coachTimesToSave);
+        return coachTimesToSave.size();
+    }
+
+    private CoachTimeImportKey toImportKey(CoachTime coachTime) {
+        LocalDate trainDate = coachTime.getTrainDate() == null
+                ? null
+                : java.time.Instant.ofEpochMilli(coachTime.getTrainDate().getTime())
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate();
+        return new CoachTimeImportKey(trainDate, coachTime.getStartTime(), coachTime.getEndTime(), coachTime.getTrainType());
+    }
+
+    private record CoachTimeImportKey(LocalDate trainDate,
+                                      LocalTime startTime,
+                                      LocalTime endTime,
+                                      TrainType trainType) {
     }
 
     @Override
