@@ -21,6 +21,10 @@ public interface ICoachService {
 
     void addCoachTime(Long coachId, CoachTime newCoachTime);
 
+    void updateCoachTime(Long coachId, Long timeId, CoachTime updatedCoachTime);
+
+    int importCoachTimes(Long coachId, List<CoachTime> coachTimes);
+
     void removeCoachTime(Long coachId, Long timeId);
 
     Coach getCoachWithTimes(Long coachId);
