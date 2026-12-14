@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RoundRobinPlannerTest {
 
@@ -33,5 +34,65 @@ class RoundRobinPlannerTest {
     void rejectsAWindowThatCannotFitAllRounds() {
         assertThrows(IllegalArgumentException.class,
                 () -> RoundRobinPlanner.create("Team 1\nTeam 2", "10:00", "10:05", 10, 2));
+    }
+
+    @Test
+    void respectsFieldCountAndBalancesFields() {
+        String teams = "Team 1\nTeam 2\nTeam 3\nTeam 4\nTeam 5\nTeam 6";
+
+        RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
+                teams, "10:00", "12:00", 10, 2,
+                new RoundRobinPlanner.Configuration(2, false, null, 0, null));
+
+        assertTrue(plan.matches().stream()
+                .filter(match -> !match.spielfrei() && !match.blockPause())
+                .map(RoundRobinPlanner.Match::field)
+                .noneMatch(field -> field > 2));
+    }
+
+    @Test
+    void excludesOwnClubMatches() {
+        String teams = "SV Klein-Gerau A\nSV Klein-Gerau B\nGastverein C";
+
+        RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
+                teams, "10:00", "12:00", 10, 2,
+                new RoundRobinPlanner.Configuration(2, true, null, 0, null));
+
+        assertTrue(plan.matches().stream()
+                .filter(match -> !match.spielfrei() && !match.blockPause())
+                .noneMatch(match -> match.teamOne().startsWith("SV Klein-Gerau")
+                        && match.teamTwo().startsWith("SV Klein-Gerau")));
+    }
+
+    @Test
+    void prefersConfiguredHomeClub() {
+        RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
+                "Gastverein A\nSV Klein-Gerau",
+                "10:00", "12:00", 10, 2,
+                new RoundRobinPlanner.Configuration(1, false, "SV Klein-Gerau", 0, null));
+
+        RoundRobinPlanner.Match match = plan.matches().get(0);
+        assertEquals("SV Klein-Gerau", match.teamOne());
+        assertEquals("Gastverein A", match.teamTwo());
+    }
+
+    @Test
+    void createsSpielfreiAndBlockPause() {
+        RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
+                "Team 1\nTeam 2\nTeam 3",
+                "10:00", "12:00", 10, 2,
+                new RoundRobinPlanner.Configuration(2, false, null, 15, 1));
+
+        assertTrue(plan.matches().stream().anyMatch(RoundRobinPlanner.Match::spielfrei));
+        assertTrue(plan.matches().stream().anyMatch(RoundRobinPlanner.Match::blockPause));
+    }
+
+    @Test
+    void rejectsInvalidBlockPauseRound() {
+        assertThrows(IllegalArgumentException.class,
+                () -> RoundRobinPlanner.create(
+                        "Team 1\nTeam 2",
+                        "10:00", "12:00", 10, 2,
+                        new RoundRobinPlanner.Configuration(1, false, null, 15, 5)));
     }
 }

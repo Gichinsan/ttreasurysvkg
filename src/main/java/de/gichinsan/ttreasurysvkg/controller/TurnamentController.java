@@ -93,7 +93,8 @@ public class TurnamentController extends BaseController {
                     submittedTurnament.getPlanStartTime(),
                     submittedTurnament.getPlanEndTime(),
                     submittedTurnament.getPlanMatchMinutes(),
-                    submittedTurnament.getPlanPauseMinutes());
+                    submittedTurnament.getPlanPauseMinutes(),
+                    createPlanConfiguration(submittedTurnament));
 
             Turnament turnament = submittedTurnament.getId() == null
                     ? submittedTurnament
@@ -122,7 +123,8 @@ public class TurnamentController extends BaseController {
         Turnament turnament = turnamentOpt.get();
         RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
                 turnament.getPlanTeams(), turnament.getPlanStartTime(), turnament.getPlanEndTime(),
-                turnament.getPlanMatchMinutes(), turnament.getPlanPauseMinutes());
+                turnament.getPlanMatchMinutes(), turnament.getPlanPauseMinutes(),
+                createPlanConfiguration(turnament));
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=turnierplan.md")
                 .contentType(MediaType.parseMediaType("text/markdown"))
@@ -135,6 +137,11 @@ public class TurnamentController extends BaseController {
         target.setPlanMatchMinutes(source.getPlanMatchMinutes());
         target.setPlanStartTime(source.getPlanStartTime());
         target.setPlanEndTime(source.getPlanEndTime());
+        target.setPlanFieldCount(source.getPlanFieldCount());
+        target.setPlanExcludeOwnClub(source.getPlanExcludeOwnClub());
+        target.setPlanHomeClub(source.getPlanHomeClub());
+        target.setPlanBlockPauseMinutes(source.getPlanBlockPauseMinutes());
+        target.setPlanBlockPauseAfterRound(source.getPlanBlockPauseAfterRound());
     }
 
     private void applyPlanDefaults(Turnament turnament) {
@@ -156,6 +163,24 @@ public class TurnamentController extends BaseController {
         if (turnament.getPlanPauseMinutes() == null) {
             turnament.setPlanPauseMinutes(2);
         }
+        if (turnament.getPlanFieldCount() == null) {
+            turnament.setPlanFieldCount(4);
+        }
+        if (turnament.getPlanExcludeOwnClub() == null) {
+            turnament.setPlanExcludeOwnClub(false);
+        }
+        if (turnament.getPlanBlockPauseMinutes() == null) {
+            turnament.setPlanBlockPauseMinutes(0);
+        }
+    }
+
+    private RoundRobinPlanner.Configuration createPlanConfiguration(Turnament turnament) {
+        return new RoundRobinPlanner.Configuration(
+                turnament.getPlanFieldCount(),
+                turnament.getPlanExcludeOwnClub(),
+                turnament.getPlanHomeClub(),
+                turnament.getPlanBlockPauseMinutes(),
+                turnament.getPlanBlockPauseAfterRound());
     }
 
     @PostMapping("/tw2")
@@ -407,6 +432,39 @@ public class TurnamentController extends BaseController {
                     playerList.add(new ListItem(player.getFirstName() + " " + player.getLastName()))
             );
             document.add(playerList);
+
+            if (turnament.getPlanTeams() != null && !turnament.getPlanTeams().isBlank()) {
+                try {
+                    RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
+                            turnament.getPlanTeams(),
+                            turnament.getPlanStartTime(),
+                            turnament.getPlanEndTime(),
+                            turnament.getPlanMatchMinutes(),
+                            turnament.getPlanPauseMinutes(),
+                            createPlanConfiguration(turnament));
+
+                    document.add(new Paragraph("Spielplan").setFont(boldFont).setMarginTop(15));
+                    Table planTable = new Table(new float[]{1, 1, 2, 2, 4, 4}).useAllAvailableWidth();
+                    planTable.addHeaderCell("Feld");
+                    planTable.addHeaderCell("Runde");
+                    planTable.addHeaderCell("Start");
+                    planTable.addHeaderCell("Ende");
+                    planTable.addHeaderCell("Team 1");
+                    planTable.addHeaderCell("Team 2");
+                    for (RoundRobinPlanner.Match match : plan.matches()) {
+                        planTable.addCell(match.field() == 0 ? "-" : String.valueOf(match.field()));
+                        planTable.addCell(String.valueOf(match.round()));
+                        planTable.addCell(match.startText());
+                        planTable.addCell(match.endText());
+                        planTable.addCell(match.teamOne());
+                        planTable.addCell(match.teamTwo());
+                    }
+                    document.add(planTable);
+                } catch (IllegalArgumentException exception) {
+                    document.add(new Paragraph("Der Spielplan konnte nicht erstellt werden: "
+                            + exception.getMessage()).setFont(boldFont).setMarginTop(15));
+                }
+            }
         }
 
         document.close();

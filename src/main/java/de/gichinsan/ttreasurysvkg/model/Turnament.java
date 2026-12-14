@@ -59,4 +59,15 @@ public class Turnament {
 
         @Column(length = 5)
         private String planEndTime;
+
+        private Integer planFieldCount;
+
+        private Boolean planExcludeOwnClub;
+
+        @Column(length = 100)
+        private String planHomeClub;
+
+        private Integer planBlockPauseMinutes;
+
+        private Integer planBlockPauseAfterRound;
 }

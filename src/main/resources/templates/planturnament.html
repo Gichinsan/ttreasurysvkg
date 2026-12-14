@@ -42,6 +42,31 @@
             <label for="planPauseMinutes">Pause zwischen den Spielen (Minuten)</label>
             <input id="planPauseMinutes" type="number" min="0" th:field="*{planPauseMinutes}" required>
         </div>
+        <div class="three fields">
+            <div class="field">
+                <label for="planFieldCount">Anzahl Spielfelder</label>
+                <input id="planFieldCount" type="number" min="1" th:field="*{planFieldCount}" required>
+            </div>
+            <div class="field">
+                <label for="planHomeClub">Eigener Verein / Heimmannschaft</label>
+                <input id="planHomeClub" type="text" th:field="*{planHomeClub}" placeholder="z. B. SV Klein-Gerau">
+            </div>
+            <div class="field">
+                <label for="planExcludeOwnClub">Vereinsinterne Spiele ausschließen</label>
+                <input id="planExcludeOwnClub" type="checkbox" th:field="*{planExcludeOwnClub}">
+            </div>
+        </div>
+        <div class="two fields">
+            <div class="field">
+                <label for="planBlockPauseMinutes">Blockpause (Minuten)</label>
+                <input id="planBlockPauseMinutes" type="number" min="0" th:field="*{planBlockPauseMinutes}" required>
+            </div>
+            <div class="field">
+                <label for="planBlockPauseAfterRound">Blockpause nach Runde</label>
+                <input id="planBlockPauseAfterRound" type="number" min="1" th:field="*{planBlockPauseAfterRound}"
+                       placeholder="Optional">
+            </div>
+        </div>
         <button class="ui green button" type="submit">Plan erstellen</button>
     </form>
 
