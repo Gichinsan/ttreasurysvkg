@@ -5,7 +5,9 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class RoundRobinPlanner {
 
@@ -16,6 +18,11 @@ public final class RoundRobinPlanner {
 
     public static Plan create(String teamsText, String startTime, String endTime,
                               Integer matchMinutes, Integer pauseMinutes) {
+        return create(teamsText, startTime, endTime, matchMinutes, pauseMinutes, Configuration.defaults());
+    }
+
+    public static Plan create(String teamsText, String startTime, String endTime,
+                              Integer matchMinutes, Integer pauseMinutes, Configuration configuration) {
         List<String> teams = parseTeams(teamsText);
         if (teams.size() < 2) {
             throw new IllegalArgumentException("Mindestens zwei Teams sind erforderlich.");
@@ -30,33 +37,125 @@ public final class RoundRobinPlanner {
             throw new IllegalArgumentException("Die Startzeit muss vor der Endzeit liegen.");
         }
 
+        Configuration config = configuration == null ? Configuration.defaults() : configuration;
+        int fieldCount = config.fieldCount == null
+                ? Math.max(1, (teams.size() + 1) / 2)
+                : config.fieldCount;
+        if (fieldCount < 1) {
+            throw new IllegalArgumentException("Die Feldanzahl muss mindestens 1 sein.");
+        }
+        int blockPauseMinutes = config.blockPauseMinutes == null ? 0 : config.blockPauseMinutes;
+        if (blockPauseMinutes < 0) {
+            throw new IllegalArgumentException("Die Blockpause darf nicht negativ sein.");
+        }
         List<String> rotatingTeams = new ArrayList<>(teams);
         if (rotatingTeams.size() % 2 != 0) {
             rotatingTeams.add(null);
         }
+        int roundCount = rotatingTeams.size() - 1;
+        if (config.blockPauseAfterRound != null
+                && (config.blockPauseAfterRound < 1 || config.blockPauseAfterRound > roundCount)) {
+            throw new IllegalArgumentException("Die Runde für Blockpause liegt außerhalb des Turniers.");
+        }
 
         List<Match> matches = new ArrayList<>();
         LocalTime roundStart = start;
-        int fieldCount = rotatingTeams.size() / 2;
+        int pairsPerRound = rotatingTeams.size() / 2;
+        Map<String, Integer> teamFieldUsage = new HashMap<>();
+        Map<Integer, Integer> fieldUsage = new HashMap<>();
+
         for (int round = 0; round < rotatingTeams.size() - 1; round++) {
             LocalTime roundEnd = roundStart.plusMinutes(matchMinutes);
             if (roundEnd.isAfter(end)) {
                 throw new IllegalArgumentException("Das Zeitfenster reicht nicht für alle Runden.");
             }
 
-            for (int field = 0; field < fieldCount; field++) {
-                String teamOne = rotatingTeams.get(field);
-                String teamTwo = rotatingTeams.get(rotatingTeams.size() - 1 - field);
-                if (teamOne != null && teamTwo != null) {
-                    matches.add(new Match(field + 1, round + 1, roundStart, roundEnd, teamOne, teamTwo));
+            List<Match> roundMatches = new ArrayList<>();
+            for (int pair = 0; pair < pairsPerRound; pair++) {
+                String teamOne = rotatingTeams.get(pair);
+                String teamTwo = rotatingTeams.get(rotatingTeams.size() - 1 - pair);
+                if (teamOne == null) {
+                    matches.add(new Match(0, round + 1, roundStart, roundEnd,
+                            "Spielfrei", teamTwo, true, false));
+                } else if (teamTwo == null) {
+                    matches.add(new Match(0, round + 1, roundStart, roundEnd,
+                            "Spielfrei", teamOne, true, false));
+                } else if (!Boolean.TRUE.equals(config.excludeOwnClub)
+                        || !belongToSameClub(teamOne, teamTwo)) {
+                    String[] ordered = applyHomeClub(teamOne, teamTwo, config.homeClub);
+                    roundMatches.add(new Match(0, round + 1, roundStart, roundEnd,
+                            ordered[0], ordered[1], false, false));
                 }
             }
 
+            assignBalancedFields(roundMatches, fieldCount, teamFieldUsage, fieldUsage);
+            matches.addAll(roundMatches);
+
             String lastTeam = rotatingTeams.remove(rotatingTeams.size() - 1);
             rotatingTeams.add(1, lastTeam);
+
             roundStart = roundStart.plusMinutes(matchMinutes + pauseMinutes);
+            if (config.blockPauseAfterRound != null
+                    && round + 1 == config.blockPauseAfterRound
+                    && blockPauseMinutes > 0) {
+                if (roundStart.plusMinutes(blockPauseMinutes).isAfter(end)) {
+                    throw new IllegalArgumentException("Das Zeitfenster reicht nicht für die Blockpause.");
+                }
+                matches.add(new Match(0, round + 1, roundStart,
+                        roundStart.plusMinutes(blockPauseMinutes),
+                        "Turnierpause", "", false, true));
+                roundStart = roundStart.plusMinutes(blockPauseMinutes);
+            }
         }
         return new Plan(matches);
+    }
+
+    private static String[] applyHomeClub(String teamOne, String teamTwo, String homeClub) {
+        if (homeClub == null || homeClub.isBlank()) {
+            return new String[]{teamOne, teamTwo};
+        }
+        String normalizedHomeClub = homeClub.trim().toLowerCase();
+        if (teamOne.toLowerCase().contains(normalizedHomeClub)) {
+            return new String[]{teamOne, teamTwo};
+        }
+        if (teamTwo.toLowerCase().contains(normalizedHomeClub)) {
+            return new String[]{teamTwo, teamOne};
+        }
+        return new String[]{teamOne, teamTwo};
+    }
+
+    private static boolean belongToSameClub(String teamOne, String teamTwo) {
+        return clubKey(teamOne).equals(clubKey(teamTwo));
+    }
+
+    private static String clubKey(String teamName) {
+        String normalized = teamName == null ? "" : teamName.trim().toLowerCase();
+        return normalized.substring(0, Math.min(8, normalized.length()));
+    }
+
+    private static void assignBalancedFields(List<Match> roundMatches, int fieldCount,
+                                             Map<String, Integer> teamFieldUsage,
+                                             Map<Integer, Integer> fieldUsage) {
+        for (int index = 0; index < roundMatches.size(); index++) {
+            Match match = roundMatches.get(index);
+            int selectedField = 1;
+            int selectedScore = Integer.MAX_VALUE;
+            for (int field = 1; field <= fieldCount; field++) {
+                int teamOneUsage = teamFieldUsage.getOrDefault(match.teamOne(), 0);
+                int teamTwoUsage = teamFieldUsage.getOrDefault(match.teamTwo(), 0);
+                int fieldLoad = fieldUsage.getOrDefault(field, 0);
+                int score = teamOneUsage + teamTwoUsage + fieldLoad;
+                if (score < selectedScore) {
+                    selectedScore = score;
+                    selectedField = field;
+                }
+            }
+            teamFieldUsage.merge(match.teamOne(), 1, Integer::sum);
+            teamFieldUsage.merge(match.teamTwo(), 1, Integer::sum);
+            fieldUsage.merge(selectedField, 1, Integer::sum);
+            roundMatches.set(index, new Match(selectedField, match.round(), match.start(), match.end(),
+                    match.teamOne(), match.teamTwo(), false, false));
+        }
     }
 
     private static List<String> parseTeams(String teamsText) {
@@ -77,14 +176,27 @@ public final class RoundRobinPlanner {
         }
     }
 
+    public record Configuration(Integer fieldCount, Boolean excludeOwnClub,
+                                String homeClub, Integer blockPauseMinutes,
+                                Integer blockPauseAfterRound) {
+        public static Configuration defaults() {
+            return new Configuration(null, false, null, 0, null);
+        }
+    }
+
     public record Match(int field, int round, LocalTime start, LocalTime end,
-                        String teamOne, String teamTwo) {
+                        String teamOne, String teamTwo, boolean spielfrei, boolean blockPause) {
+        public Match(int field, int round, LocalTime start, LocalTime end,
+                     String teamOne, String teamTwo) {
+            this(field, round, start, end, teamOne, teamTwo, false, false);
+        }
+
         public String startText() {
-            return TIME_FORMAT.format(start);
+            return start == null ? "" : TIME_FORMAT.format(start);
         }
 
         public String endText() {
-            return TIME_FORMAT.format(end);
+            return end == null ? "" : TIME_FORMAT.format(end);
         }
     }
 
