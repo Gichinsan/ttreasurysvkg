@@ -22,9 +22,15 @@ import de.gichinsan.ttreasurysvkg.service.CoachService;
 import de.gichinsan.ttreasurysvkg.service.TeamService;
 import de.gichinsan.ttreasurysvkg.service.TurnamentService;
 import de.gichinsan.ttreasurysvkg.utils.RoundRobinPlanner;
+import de.gichinsan.ttreasurysvkg.utils.TurnamentPlanPdfGenerator;
+import de.gichinsan.ttreasurysvkg.utils.TurnamentPlanSnapshotCodec;
 import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -38,7 +44,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -50,6 +59,8 @@ import java.util.stream.Collectors;
 @Controller
 public class TurnamentController extends BaseController {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(TurnamentController.class);
+
     @Autowired
     private TeamService teamService;
 
@@ -58,6 +69,9 @@ public class TurnamentController extends BaseController {
 
     @Autowired
     private TurnamentService turnamentService;
+
+    @Autowired
+    private TurnamentPlanSnapshotCodec planSnapshotCodec;
 
     @GetMapping("/turnament")
     public String turnamentMain(Model model) {
@@ -74,13 +88,26 @@ public class TurnamentController extends BaseController {
         return "turnamentWizard";
     }
 
-     @GetMapping("/turnament/plan")
+    @GetMapping("/turnament/plan")
     public String planTurnament(@RequestParam(required = false) Long id, Model model) {
         Turnament turnament = id == null
                 ? new Turnament()
                 : turnamentService.getTurnamentById(id).orElse(new Turnament());
         applyPlanDefaults(turnament);
         model.addAttribute("turnament", turnament);
+        if (id != null && turnament.getId() != null) {
+            try {
+                RoundRobinPlanner.Plan plan = getStoredOrLegacyPlan(turnament);
+                if (plan != null) {
+                    model.addAttribute("planPreview", plan.matches());
+                    model.addAttribute("planMarkdown", plan.toMarkdown());
+                }
+            } catch (IOException | IllegalArgumentException exception) {
+                LOGGER.error("Gespeicherter Turnierplan konnte für Turnier {} nicht geladen werden.", id, exception);
+                model.addAttribute("planError",
+                        "Der gespeicherte Spielplan konnte nicht geladen werden. Bitte erstellen Sie den Plan erneut.");
+            }
+        }
         return "planturnament";
     }
 
@@ -95,11 +122,13 @@ public class TurnamentController extends BaseController {
                     submittedTurnament.getPlanMatchMinutes(),
                     submittedTurnament.getPlanPauseMinutes(),
                     createPlanConfiguration(submittedTurnament));
+            String planSnapshot = planSnapshotCodec.encode(plan);
 
             Turnament turnament = submittedTurnament.getId() == null
                     ? submittedTurnament
                     : turnamentService.getTurnamentById(submittedTurnament.getId()).orElse(submittedTurnament);
             copyPlanFields(submittedTurnament, turnament);
+            turnament.setPlanSnapshot(planSnapshot);
             turnament = turnamentService.savePlan(turnament);
 
             model.addAttribute("turnament", turnament);
@@ -107,8 +136,13 @@ public class TurnamentController extends BaseController {
             model.addAttribute("planMarkdown", plan.toMarkdown());
         } catch (IllegalArgumentException exception) {
             applyPlanDefaults(submittedTurnament);
+            if (submittedTurnament.getId() != null) {
+                turnamentService.getTurnamentById(submittedTurnament.getId())
+                        .ifPresent(existing -> submittedTurnament.setPlanSnapshot(existing.getPlanSnapshot()));
+            }
             model.addAttribute("turnament", submittedTurnament);
             model.addAttribute("planError", exception.getMessage());
+            showSavedPlan(submittedTurnament, model);
         }
         return "planturnament";
     }
@@ -121,14 +155,104 @@ public class TurnamentController extends BaseController {
         }
 
         Turnament turnament = turnamentOpt.get();
-        RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
-                turnament.getPlanTeams(), turnament.getPlanStartTime(), turnament.getPlanEndTime(),
-                turnament.getPlanMatchMinutes(), turnament.getPlanPauseMinutes(),
-                createPlanConfiguration(turnament));
+        RoundRobinPlanner.Plan plan;
+        try {
+            plan = getStoredOrLegacyPlan(turnament);
+            if (plan == null) {
+                return planPdfError(HttpStatus.NOT_FOUND, "Für dieses Turnier wurde noch kein Spielplan erstellt.");
+            }
+        } catch (IOException | IllegalArgumentException exception) {
+            LOGGER.error("Turnierplan konnte für Turnier {} nicht geladen werden.", id, exception);
+            return planPdfError(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Der gespeicherte Spielplan konnte nicht geladen werden.");
+        }
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=turnierplan.md")
                 .contentType(MediaType.parseMediaType("text/markdown"))
                 .body(plan.toMarkdown().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @GetMapping("/turnament/plan/download/pdf")
+    public ResponseEntity<byte[]> downloadPlanAsPdf(@RequestParam Long id,
+                                                    @AuthenticationPrincipal UserDetails userDetails) {
+        Optional<Turnament> turnamentOpt = turnamentService.getTurnamentById(id);
+        if (turnamentOpt.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+
+        Turnament turnament = turnamentOpt.get();
+        RoundRobinPlanner.Plan plan;
+        try {
+            plan = getStoredOrLegacyPlan(turnament);
+            if (plan == null) {
+                return planPdfError(HttpStatus.NOT_FOUND, "Für dieses Turnier wurde noch kein Spielplan erstellt.");
+            }
+        } catch (IllegalArgumentException exception) {
+            return planPdfError(HttpStatus.BAD_REQUEST, exception.getMessage());
+        } catch (IOException exception) {
+            LOGGER.error("Gespeicherter Turnierplan konnte für Turnier {} nicht geladen werden.", id, exception);
+            return planPdfError(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Der gespeicherte Spielplan konnte nicht geladen werden.");
+        }
+
+        try {
+            byte[] logo = loadPlanPdfLogo(userDetails);
+            byte[] pdf = TurnamentPlanPdfGenerator.generate(plan, logo);
+            return ResponseEntity.ok()
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"turnierplan.pdf\"")
+                    .contentType(MediaType.APPLICATION_PDF)
+                    .body(pdf);
+        } catch (IOException | com.itextpdf.io.exceptions.IOException
+                 | com.itextpdf.kernel.exceptions.PdfException exception) {
+            LOGGER.error("Turnierplan-PDF konnte für Turnier {} nicht erstellt werden.", id, exception);
+            return planPdfError(HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Das PDF konnte nicht erstellt werden. Bitte versuchen Sie es erneut oder wenden Sie sich an die Administration.");
+        }
+    }
+
+    private byte[] loadPlanPdfLogo(UserDetails userDetails) throws IOException {
+        ClubManagerUser user = getCurrentClubManagerUser(userDetails);
+        if (user.getClubImage() != null
+                && user.getClubImage().getPath() != null
+                && !user.getClubImage().getPath().isBlank()) {
+            return Files.readAllBytes(Path.of(user.getClubImage().getPath()));
+        }
+
+        try (InputStream logoStream = new ClassPathResource("static/img/green_2.png").getInputStream()) {
+            return logoStream.readAllBytes();
+        }
+    }
+
+    private ResponseEntity<byte[]> planPdfError(HttpStatus status, String message) {
+        return ResponseEntity.status(status)
+                .contentType(new MediaType("text", "plain", StandardCharsets.UTF_8))
+                .body(message.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private RoundRobinPlanner.Plan getStoredOrLegacyPlan(Turnament turnament) throws IOException {
+        if (turnament.getPlanSnapshot() != null && !turnament.getPlanSnapshot().isBlank()) {
+            return planSnapshotCodec.decode(turnament.getPlanSnapshot());
+        }
+        if (turnament.getPlanTeams() == null || turnament.getPlanTeams().isBlank()) {
+            return null;
+        }
+        return RoundRobinPlanner.create(
+                turnament.getPlanTeams(), turnament.getPlanStartTime(), turnament.getPlanEndTime(),
+                turnament.getPlanMatchMinutes(), turnament.getPlanPauseMinutes(),
+                createPlanConfiguration(turnament));
+    }
+
+    private void showSavedPlan(Turnament turnament, Model model) {
+        try {
+            RoundRobinPlanner.Plan savedPlan = getStoredOrLegacyPlan(turnament);
+            if (savedPlan != null) {
+                model.addAttribute("planPreview", savedPlan.matches());
+                model.addAttribute("planMarkdown", savedPlan.toMarkdown());
+            }
+        } catch (IOException | IllegalArgumentException exception) {
+            LOGGER.error("Gespeicherter Turnierplan konnte für Turnier {} nicht erneut geladen werden.",
+                    turnament.getId(), exception);
+        }
     }
 
     private void copyPlanFields(Turnament source, Turnament target) {
