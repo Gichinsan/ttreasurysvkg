@@ -70,4 +70,7 @@ public class Turnament {
         private Integer planBlockPauseMinutes;
 
         private Integer planBlockPauseAfterRound;
+
+        @Lob
+        private String planSnapshot;
 }

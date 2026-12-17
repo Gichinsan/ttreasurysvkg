@@ -77,6 +77,9 @@
         <a class="ui blue button" th:href="@{/turnament/plan/download(id=${turnament.id})}">
             Markdown herunterladen
         </a>
+        <a class="ui blue button" th:href="@{/turnament/plan/download/pdf(id=${turnament.id})}">
+            Als PDF herunterladen
+        </a>
         <table class="ui celled table">
             <thead>
             <tr><th>Feld</th><th>Runde</th><th>Startzeit</th><th>Endzeit</th><th>Team 1</th><th>Team 2</th><th>Ergebnis</th></tr>

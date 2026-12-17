@@ -51,6 +51,24 @@ class RoundRobinPlannerTest {
     }
 
     @Test
+    void schedulesMatchesSequentiallyWhenOnlyOneFieldIsAvailable() {
+        RoundRobinPlanner.Configuration configuration =
+                new RoundRobinPlanner.Configuration(1, false, null, 0, null);
+
+        RoundRobinPlanner.Plan plan = RoundRobinPlanner.create(
+                "Team 1\nTeam 2\nTeam 3\nTeam 4",
+                "10:00", "11:10", 10, 2, configuration);
+
+        assertEquals(List.of("10:00", "10:12", "10:24", "10:36", "10:48", "11:00"),
+                plan.matches().stream().map(RoundRobinPlanner.Match::startText).toList());
+        assertTrue(plan.matches().stream().allMatch(match -> match.field() == 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> RoundRobinPlanner.create(
+                        "Team 1\nTeam 2\nTeam 3\nTeam 4",
+                        "10:00", "11:09", 10, 2, configuration));
+    }
+
+    @Test
     void excludesOwnClubMatches() {
         String teams = "SV Klein-Gerau A\nSV Klein-Gerau B\nGastverein C";
 

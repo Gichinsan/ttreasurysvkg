@@ -6,8 +6,10 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class RoundRobinPlanner {
 
@@ -65,36 +67,53 @@ public final class RoundRobinPlanner {
         Map<Integer, Integer> fieldUsage = new HashMap<>();
 
         for (int round = 0; round < rotatingTeams.size() - 1; round++) {
-            LocalTime roundEnd = roundStart.plusMinutes(matchMinutes);
-            if (roundEnd.isAfter(end)) {
-                throw new IllegalArgumentException("Das Zeitfenster reicht nicht für alle Runden.");
-            }
-
             List<Match> roundMatches = new ArrayList<>();
             for (int pair = 0; pair < pairsPerRound; pair++) {
                 String teamOne = rotatingTeams.get(pair);
                 String teamTwo = rotatingTeams.get(rotatingTeams.size() - 1 - pair);
                 if (teamOne == null) {
-                    matches.add(new Match(0, round + 1, roundStart, roundEnd,
+                    matches.add(new Match(0, round + 1, roundStart, roundStart.plusMinutes(matchMinutes),
                             "Spielfrei", teamTwo, true, false));
                 } else if (teamTwo == null) {
-                    matches.add(new Match(0, round + 1, roundStart, roundEnd,
+                    matches.add(new Match(0, round + 1, roundStart, roundStart.plusMinutes(matchMinutes),
                             "Spielfrei", teamOne, true, false));
                 } else if (!Boolean.TRUE.equals(config.excludeOwnClub)
                         || !belongToSameClub(teamOne, teamTwo)) {
                     String[] ordered = applyHomeClub(teamOne, teamTwo, config.homeClub);
-                    roundMatches.add(new Match(0, round + 1, roundStart, roundEnd,
+                    roundMatches.add(new Match(0, round + 1, roundStart, roundStart,
                             ordered[0], ordered[1], false, false));
                 }
             }
 
-            assignBalancedFields(roundMatches, fieldCount, teamFieldUsage, fieldUsage);
-            matches.addAll(roundMatches);
+            if (roundMatches.isEmpty()) {
+                LocalTime roundEnd = roundStart.plusMinutes(matchMinutes);
+                if (roundEnd.isAfter(end)) {
+                    throw new IllegalArgumentException("Das Zeitfenster reicht nicht für alle Runden.");
+                }
+                roundStart = roundEnd.plusMinutes(pauseMinutes);
+            } else {
+                for (int firstMatch = 0; firstMatch < roundMatches.size(); firstMatch += fieldCount) {
+                    LocalTime roundEnd = roundStart.plusMinutes(matchMinutes);
+                    if (roundEnd.isAfter(end)) {
+                        throw new IllegalArgumentException("Das Zeitfenster reicht nicht für alle Runden.");
+                    }
+
+                    List<Match> slotMatches = new ArrayList<>();
+                    int slotEnd = Math.min(firstMatch + fieldCount, roundMatches.size());
+                    for (int matchIndex = firstMatch; matchIndex < slotEnd; matchIndex++) {
+                        Match match = roundMatches.get(matchIndex);
+                        slotMatches.add(new Match(0, match.round(), roundStart, roundEnd,
+                                match.teamOne(), match.teamTwo(), false, false));
+                    }
+                    assignBalancedFields(slotMatches, fieldCount, teamFieldUsage, fieldUsage);
+                    matches.addAll(slotMatches);
+                    roundStart = roundEnd.plusMinutes(pauseMinutes);
+                }
+            }
 
             String lastTeam = rotatingTeams.remove(rotatingTeams.size() - 1);
             rotatingTeams.add(1, lastTeam);
 
-            roundStart = roundStart.plusMinutes(matchMinutes + pauseMinutes);
             if (config.blockPauseAfterRound != null
                     && round + 1 == config.blockPauseAfterRound
                     && blockPauseMinutes > 0) {
@@ -136,11 +155,15 @@ public final class RoundRobinPlanner {
     private static void assignBalancedFields(List<Match> roundMatches, int fieldCount,
                                              Map<String, Integer> teamFieldUsage,
                                              Map<Integer, Integer> fieldUsage) {
+        Set<Integer> usedFields = new HashSet<>();
         for (int index = 0; index < roundMatches.size(); index++) {
             Match match = roundMatches.get(index);
             int selectedField = 1;
             int selectedScore = Integer.MAX_VALUE;
             for (int field = 1; field <= fieldCount; field++) {
+                if (usedFields.contains(field)) {
+                    continue;
+                }
                 int teamOneUsage = teamFieldUsage.getOrDefault(match.teamOne(), 0);
                 int teamTwoUsage = teamFieldUsage.getOrDefault(match.teamTwo(), 0);
                 int fieldLoad = fieldUsage.getOrDefault(field, 0);
@@ -153,6 +176,7 @@ public final class RoundRobinPlanner {
             teamFieldUsage.merge(match.teamOne(), 1, Integer::sum);
             teamFieldUsage.merge(match.teamTwo(), 1, Integer::sum);
             fieldUsage.merge(selectedField, 1, Integer::sum);
+            usedFields.add(selectedField);
             roundMatches.set(index, new Match(selectedField, match.round(), match.start(), match.end(),
                     match.teamOne(), match.teamTwo(), false, false));
         }
